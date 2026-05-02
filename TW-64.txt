@@ -1,0 +1,336 @@
+Dokumentacja TW-64
+TW-64 - Two-Wire-64bit-frame
+
+Zastosowanie:
+	AVR (ATtiny series - ATmega series)
+	MCU (Raspberry pi series - STM32 series)
+
+Transmisja danych:
+	Transmisja danych odbywa się przy zastosowaniu podciągnięcia sygnałów TX/RX do zasilania, cos na wzor One-Wire.
+	Transmisja odbywa się na zastosowaniu Request (master) - Respond (node)
+	NODE NIGDY SAM NIC NIE MÓWI NIE BĘDĄC ODPYTANYM OD MASTERA
+
+Warstwa fizyczna:
+	Napięcie:				3V3
+	Wykorzystywany port komunikacyjny:	USB-A
+	Prędkosc polaczenia:			1024bit/s
+	Maksymalna ilosc urzadzen w HUB:	15
+	Glowny procesor MCU:			MCU ARM PROCESOR
+	Port wyjsciowy HUB:			UART
+	Maksymalna odlegosc miedzy HUB/NODE:	10 metrów
+
+Warstwa fizyczna portu USB-A:
+	PIN 1:	VCC (3V3)
+	PIN 2:	TX
+	PIN 3:	RX
+	PIN 4:	GND
+	WAŻNE:	USB-A JEST TYLKO FICZYCZNYM WTYKIEM DO ZASTOSOWANIA W PROJEKCIE!
+
+Warstwa logiczna:
+1: Struktura ramki:
+	Rodzaj:		Stały
+	Rozmiar:	64bit / 8 Bajtów
+
+2: Znaczenie bajtów:
+	Bajt #1:	Znak zachęty
+	Bajt #2:	ID 4bit + Flag 4bit
+	Bajt #3:	CMD MASTER/ STATUS NODE
+	Bajt #4:	CRC8 / XOR
+	Bajt #5:	DATA 1
+	Bajt #6:	Data 2
+	Bajt #7:	Data 3
+	Bajt #8:	Data 4
+
+	Bajt #1:
+		0xAF:	ECHO MASTER -> NODE
+		0xAA:	ECHO NODE -> MASTER
+		0xBF:	CONFIG MASTER -> NODE
+		0xCF:	RESET SOFT MASTER -> NODE
+		0xDF:	RESET CONFIG MASTER -> NODE
+
+	Bajt #2:
+		0b____0000:	ID fizycznego Node (UWAGA! ID: 0 JEST NIEUŻYWANE)
+		0b0000____:	FLAGA: 0b_000 < XOR/CRC8 | 0b0_00 < RAW DATA/SPECIFIED DATA | 0b00__ < TYP 00 - int8 | 01 - int16 | 10 int32 | 11 float32
+
+	Bajt #3:
+		DLA CMD - COMMAND:
+			0xA_ <- CONFIG usługa ustawień systemowych
+			0xB_ <- CONFIG usługa ustawień systemowych
+			0xC_ <- CONFIG usługa ustawień Treeshold
+
+			0x0_ <- usługa dla NODE typu Temperatury
+			0x1_ <- usługa dla NODE typu Wilgotnosci
+			0x2_ <- usluga dla NODE typu Zmierzchu
+			0x3_ <- usluga dla NODE typu Memory (EEPROM, SRAM, FSRAM, PSRAM, FLASH)
+			0x4_ <- usluga dla NODE typu Czujnik ruchu
+			0x5_ <- usluga dla NODE typu Przekaźnik
+			0x6_ <- usluga dla NODE typu SERVO
+			0x7_ <- usługa dla NODE typu cisnienia
+			...
+			0x9_ <- usluga dla NODE uniwersalna
+		
+		DLA STATUS:
+			0xA_ <- SYS1_CONFIG + #2 Nibble
+			0xB_ <- SYS2_CONFIG + #2 Nibble
+			0xC_ <- TSD_CONFIG + #2 Nibble
+
+			0x0_ <- TEMP_SENSOR + #2 Nibble
+			0x1_ <- HUMD_SENSOR + #2 Nibble
+			0x2_ <- LIGHT_SENSOR + #2 Nibble
+			0x3_ <- MEM_MODULE + #2 Nibble
+			0x4_ <- MOT_SENSOR + #2 Nibble
+			0x5_ <- RELAY_MODULE + #2 Nibble
+			0x6_ <- SERVO_MODULE + #2 Nibble
+			0x7_ <- PRES_SENSOR + #2 Nibble
+			...
+			0x9_ <- STD_NODE + #2 Nibble
+
+		Znaczenie #2 Nibble
+			0x_1 <- PASS UNDEFINED
+			0x_2 <- PASS DATA
+			0x_3 <- PASS CONFIG
+			0x_4 <- PASS SENSOR
+			0x_5 <- PASS PING
+			
+			0x_6 <- FAIL UNDEFINED
+			0x_7 <- FAIL DATA
+			0x_8 <- FAIL CONFIG
+			0x_9 <- FAIL SENSOR
+
+	Bajt #4:
+		XOR proste dla urządzeń typu AVR (ATtiny13a)
+		BAJT #4 = Bajt1 ^ Bajt2 ^ Bajt3 ^ Bajt5 ^ Bajt6 ^ Bajt7 ^ Bajt8
+
+		CRC8 dla mocniejszych jednostek MCU
+
+	Bajt #5 - Bajt #8 
+		Payload 32bitowy / 4Bajtowy wykorzystany do wyboru za pomocą flag
+
+3: Warstwa konfiguracyjna:
+	Zasada Virgin-mode:
+		Każdy NODE w pierwszej chwili, w pamieci EEPROM posiada zmienna o nazwie ID, wynosi ona zawsze 0.
+		Kiedy ID == 0 to nie reaguje on na znak zachęty inny niż 0xBF (CONFIG MASTER -> NODE)
+		Kiedy ID != 0 to nie reaguje on na znak zachęty 0xBF (CONFIG MASTER -> NODE)
+
+		Żeby skonfigurować urządzenie NODE, tylko jeden Virgin-Mode NODE może być podpięty pod magistralę TW-64
+		Jest to dlatego, ponieważ w ramcę pod Bajtem #2 już widnieje adres który NODE zapisze do pamięci EEPROM
+
+	Przykład konfiguracji NODE:
+		Master wysyła ramkę:
+			0xBF - CONFIG MASTER -> NODE
+			0x10 - ID: 1 FLAG: XOR | RAW DATA | UNUSED
+			0xA0 - SYS_CONFIG + SET_ID_EEPROM
+			0x0F - XOR
+			0x00 - DATA 1 
+			0x00 - DATA 2
+			0x00 - DATA 3
+			0x00 - DATA 4
+			
+
+	
+4: Działanie na przykładach:
+	PING:
+		Master wysyła ramkę:
+			0xAF - ECHO MASTER -> NODE
+			0x10 - ID: 1 FLAG: XOR | RAW DATA | UNUSED
+			0x90 - STD_NODE + PING
+			0x2F - XOR
+			0x00 - DATA 1
+			0x00 - DATA 2
+			0x00 - DATA 3
+			0x00 - DATA 4
+		Node odbiera i wysyła ramkę:
+			0xAA - ECHO NODE -> MASTER
+			0x10 - ID: 1 FLAG: XOR | RAW DATA | UNUSED
+			0x95 - STD_NODE + PASS PING
+			0x2F - XOR
+			0x00 - DATA 1
+			0x00 - DATA 2
+			0x00 - DATA 3
+			0x00 - DATA 4
+
+	PING FAIL:
+		Master wysyła ramkę:
+			0xAF - ECHO MASTER -> NODE
+			0x10 - ID: 1 FLAG: XOR | RAW DATA | UNUSED
+			0x90 - STD_NODE + PING
+			0x2F - XOR
+			0x00 - DATA 1
+			0x00 - DATA 2
+			0x00 - DATA 3
+			0x00 - DATA 4
+		Node nie odbiera (TIMEOUT).
+		Master wysyła ramkę:
+			0xAF - ECHO MASTER -> NODE
+			0x10 - ID: 1 FLAG: XOR | RAW DATA | UNUSED
+			0x90 - STD_NODE + PING
+			0x2F - XOR
+			0x00 - DATA 1
+			0x00 - DATA 2
+			0x00 - DATA 3
+			0x00 - DATA 4
+		Node nie odbiera (TIMEOUT).
+		Master wysyła ramkę:
+			0xAF - ECHO MASTER -> NODE
+			0x10 - ID: 1 FLAG: XOR | RAW DATA | UNUSED
+			0x90 - STD_NODE + PING
+			0x2F - XOR
+			0x00 - DATA 1
+			0x00 - DATA 2
+			0x00 - DATA 3
+			0x00 - DATA 4
+		Node nie obiera (TIMEOUT).
+		Master ustawia w swojej tablicy statusów że ID: 1 == DEAD
+
+	
+
+	SENSOR TEMPERATURY:
+		Master wysyła ramkę:
+			0xAF - ECHO MASTER -> NODE
+			0x10 - ID: 1 FLAG: XOR | RAW DATA | UNUSED
+			0x00 - TEMP_SENSOR + GET_TEMP_INT
+			0x2F - XOR
+			0x00 - DATA 1
+			0x00 - DATA 2
+			0x00 - DATA 3
+			0x00 - DATA 4
+		Node odbiera i wysyła ramkę:
+			0xAA - ECHO NODE -> MASTER
+			0x14 - ID: 1 FLAG: XOR | SPECIFIED DATA | INT8
+			0x92 - TEMP_SENSOR + PASS DATA
+			0xA9 - XOR
+			0x15 - 21 stopni
+			0x00 - DATA 2
+			0x00 - DATA 3
+			0x00 - DATA 4
+
+	SENSOR TEMPERATURY (UZYCIE STD_NODE)
+		Master wysyła ramkę:
+			0xAF - ECHO MASTER -> NODE
+			0x10 - ID: 1 FLAG: XOR | RAW DATA | UNUSED
+			0x91 - STD_NODE + GET_DATA
+			0xBE - XOR
+			0x00 - DATA 1
+			0x00 - DATA 2
+			0x00 - DATA 3
+			0x00 - DATA 4
+		Node odbiera i wysyła ramkę:
+			0xAA - ECHO NODE -> MASTER
+			0x14 - ID: 1 FLAG: XOR | SPECIFIED DATA | INT8
+			0x92 - STD_NODE + PASS DATA
+			0x39 - XOR
+			0x15 - 21
+			0x00 - DATA 2
+			0x00 - DATA 3
+			0x00 - DATA 4
+	
+	SENSOR TEMPERATURY FAIL NODE
+		Master wysyła ramkę:
+			0xAF - ECHO MASTER -> NODE
+			0x10 - ID: 1 FLAG: XOR | RAW DATA | UNUSED
+			0x00 - TEMP_SENSOR + GET_TEMP_INT
+			0x2F - XOR
+			0x00 - DATA 1
+			0x00 - DATA 2
+			0x00 - DATA 3
+			0x00 - DATA 4
+		Node nie odbiera (TIMEOUT).
+		Master wysyła ramkę:
+			0xAF - ECHO MASTER -> NODE
+			0x10 - ID: 1 FLAG: XOR | RAW DATA | UNUSED
+			0x90 - STD_NODE + PING
+			0x2F - XOR
+			0x00 - DATA 1
+			0x00 - DATA 2
+			0x00 - DATA 3
+			0x00 - DATA 4
+		Node nie odbiera (TIMEOUT).
+		Master wysyła ramkę:
+			0xAF - ECHO MASTER -> NODE
+			0x10 - ID: 1 FLAG: XOR | RAW DATA | UNUSED
+			0x90 - STD_NODE + PING
+			0x2F - XOR
+			0x00 - DATA 1
+			0x00 - DATA 2
+			0x00 - DATA 3
+			0x00 - DATA 4
+		Node nie obiera (TIMEOUT).
+		Master ustawia w swojej tablicy statusów że ID: 1 == DEAD
+
+	SENSOR TEMPERATURY FAIL SENSOR
+		Master wysyła ramkę:
+			0xAF - ECHO MASTER -> NODE
+			0x10 - ID: 1 FLAG: XOR | RAW DATA | UNUSED
+			0x00 - TEMP_SENSOR + GET_TEMP_INT
+			0x2F - XOR
+			0x00 - DATA 1
+			0x00 - DATA 2
+			0x00 - DATA 3
+			0x00 - DATA 4
+		Node odbiera i wysyła ramkę:
+			0xAA - ECHO NODE -> MASTER
+			0x14 - ID: 1 FLAG: XOR | SPECIFIED DATA | INT8
+			0x99 - TEMP_SENSOR + FAIL SENSOR
+			0x27 - XOR
+			0x00 - DATA 1
+			0x00 - DATA 2
+			0x00 - DATA 3
+			0x00 - DATA 4
+		Master aktualizuje w swojej tablicy statusów że ID: 1 == FAIL_SENSOR
+		Master wysyła ramkę:
+			0xAF - ECHO MASTER -> NODE
+			0x10 - ID: 1 FLAG: XOR | RAW DATA | UNUSED
+			0x00 - TEMP_SENSOR + GET_TEMP_INT
+			0x2F - XOR
+			0x00 - DATA 1
+			0x00 - DATA 2
+			0x00 - DATA 3
+			0x00 - DATA 4
+		Node odbiera i wysyła ramkę:
+			0xAA - ECHO NODE -> MASTER
+			0x14 - ID: 1 FLAG: XOR | SPECIFIED DATA | INT8
+			0x99 - TEMP_SENSOR + FAIL SENSOR
+			0x27 - XOR
+			0x00 - DATA 1
+			0x00 - DATA 2
+			0x00 - DATA 3
+			0x00 - DATA 4
+		Master aktualizuje w swojej tablicy że FAIL_SENSOR jest drugi raz więc wysyła SOFT_RESET
+		Master wysyła ramkę:
+			0xCF - ECHO MASTER -> NODE
+			0x10 - ID: 1 FLAG: XOR | RAW DATA | UNUSED
+			0xAF - SYS1_CONFIG + SOFT RESET
+			0x70 - XOR
+			0x00 - DATA 1
+			0x00 - DATA 2
+			0x00 - DATA 3
+			0x00 - DATA 4
+		Node znowu wysyła ramkę z FAIL SENSOR
+		Master ustala w swojej tablicy że urządzenie ID: 1 zostaje ustawione jako BROKEN
+
+	
+
+5: Tablica Mastera:
+	ID	|UPTIME	|LAST COMMAND	|LAST STATUS	|NODE STATUS	|NODE TYPE	|RESPOND TIME	|LAST XOR/CRC8	|LAST 32BITS DATA
+	4b	|24b	|8b		|8b		|4b		|4b		|4b		|8b		|32b
+	One size: 96bit / 12Bajtów
+	Table size: 1440bit / 180Bajtów
+	ID:			0x0	ID NODE
+	UPTIME:			0x000	WW:DD:SS (Po 90 dniach urządzenie dostaje zapytanie PING i czas jest resetowany)
+	LAST COMMAND:		0x00	OSTATNIE ZAPYTANIE MASTER -> NODE
+	LAST STATUS:		0x00	OSTATNIA ODPOWIEDZ NODE -> MASTER
+	NODE STATUS:		0x0	ALIVE | DEAD | CHECKING | BROKEN | BUSY
+	RESPOND TIME:		0x0	CZAS ODPOWIEDZI DLA TEGO NODE, (DLA CZUJNIKA TEMPERATURY NP. 50ms, DLA MODUŁU EEPROM 150ms)
+	LAST XOR/CRC8:		0x00	CZY CHECK BAJT JEST POPRAWY
+	LAST 32BITS DATA:	0x00	RAW DATA PAYLOAD
+
+6: Port wyjsciowy HUB - UART
+	Wykorzstywany do konfigurowania HUB'a, możemy zmienić czas, nadać IP Address, Ustawić z jakim serwerem ma się łączyć, ustawić Timeout, ustawić ID HUB'a, Zablokować/odblokować dany PORT USB-A, nadać status dla NODE, manualnie wysłać ramkę do NODE, ustawić system kolejkowania i piorytetów, 
+
+7: NODE STATUS
+	ALIVE:		Urządzenie żyje i działa
+	DEAD:		Urządzenie nie odpowiada i zostaje wyłączona komunikacja z tym urządzeniem
+	CHECKING:	Urządzenie odpowiada na Komendy systemowe ale resztę już nie
+	BROKEN:		Urządzenie odpowiada ale nie wysyła informacji od sensorów i modułów
+	BUSY:		Urządzenie działa ale jego odpowiedzi potrzebują więcej czasu na dostarczenie informacji
+
